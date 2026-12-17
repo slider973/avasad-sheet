@@ -60,7 +60,7 @@ function fail(t: string): ToolResult {
 }
 
 const DATE_HELP =
-  'Format YYYY-MM-DD (ou JJ.MM.AAAA, "today", "yesterday", "hier", "avant-hier").';
+  'Format YYYY-MM-DD (ou JJ.MM.AAAA, "today", "yesterday", "hier", "avant-hier", "demain").';
 const TIME_HELP = 'Format HH:mm sur 24 h (ex. "08:30"). "8h30" est accepté.';
 
 const FR_DAYS: Record<string, string> = {
@@ -394,7 +394,7 @@ export function registerTools(server: McpServer, ctx: AuthContext) {
 
   server.tool(
     'set_day',
-    'Rectifie ou saisit les horaires d\'un jour (passé ou aujourd\'hui). Seuls les ' +
+    'Rectifie ou saisit les horaires d\'un jour, passé, présent ou à venir (journée planifiée). Seuls les ' +
       'champs fournis sont modifiés ; les autres restent tels quels. Crée la journée ' +
       'si elle n\'existe pas. Vérifie que les horaires sont chronologiques. ' +
       'Exemples : corriger une arrivée → {date, start_morning:"08:15"} ; saisir une ' +
@@ -433,20 +433,14 @@ export function registerTools(server: McpServer, ctx: AuthContext) {
         return fail('Rien à modifier : fournis au moins un horaire ou un commentaire.');
       }
 
+      // Les jours et heures à venir sont acceptés : l'app permet de saisir une
+      // journée planifiée à l'avance, il faut donc pouvoir la corriger aussi.
       const today = formatDayDate(now, TZ);
-      const setsTime = SLOT_KEYS.some(k => !isEmpty(patch[k]));
-      if (setsTime && dayDate > today) {
-        return fail('Impossible de saisir des horaires sur un jour futur.');
-      }
-      if (dayDate === today) {
-        const nowMin = timeToMinutes(formatHHmm(now, TZ));
-        const future = SLOT_KEYS.find(
-          k => !isEmpty(patch[k]) && timeToMinutes(patch[k] as string) > nowMin,
-        );
-        if (future) {
-          return fail(`Impossible de saisir une heure future pour aujourd'hui (${future} = ${patch[future]}).`);
-        }
-      }
+      const nowMin = timeToMinutes(formatHHmm(now, TZ));
+      const isPlanned =
+        dayDate > today ||
+        (dayDate === today &&
+          SLOT_KEYS.some(k => !isEmpty(patch[k]) && timeToMinutes(patch[k] as string) > nowMin));
 
       const existing = await getEntry(ctx.userId, dayDate);
       const merged = { ...(existing ?? {}), ...patch };
@@ -461,6 +455,7 @@ export function registerTools(server: McpServer, ctx: AuthContext) {
         `✓ Journée du ${dayDate} rectifiée\n` +
           `Avant : ${before}\n` +
           describeDay(updated) +
+          (isPlanned ? '\nℹ️ Horaire à venir : saisie prévisionnelle.' : '') +
           (await validationWarning(ctx.userId, dayDate, dayDate)),
       );
     },
