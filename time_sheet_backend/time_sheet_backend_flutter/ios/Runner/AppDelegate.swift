@@ -4,7 +4,7 @@ import flutter_local_notifications
 import native_geofence
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -24,13 +24,21 @@ import native_geofence
       GeneratedPluginRegistrant.register(with: registry)
     }
 
-    GeneratedPluginRegistrant.register(with: self)
+    // Les plugins sont enregistrés dans didInitializeImplicitFlutterEngine
+    // (cycle de vie UIScene, voir plus bas).
 
     if #available(iOS 10.0, *) {
       UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
     }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  // Cycle de vie UIScene, obligatoire depuis iOS 27 : sans lui, l'app plante
+  // au lancement (_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption).
+  // Le moteur Flutter est créé par la scène, d'où l'enregistrement ici.
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
   }
 }
                                                                                                                                                                                                                                           
