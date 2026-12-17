@@ -15,8 +15,52 @@ PC entreprise ── HTTPS + Bearer PAT ──▶ mcp.staticflow.ch
 
 ## Outils exposés
 
+### Pointage en direct
+
 | Outil | Action |
 |---|---|
+| `punch_in` | Pointe une **arrivée** maintenant (matin ou reprise après-midi) |
+| `punch_out` | Pointe une **sortie** maintenant (pause de midi ou fin de journée) |
+| `punch` | Pointe maintenant le prochain événement, quel qu'il soit |
+| `punch_at` | Pointe le prochain événement à une **heure donnée** (oubli), aujourd'hui ou un jour passé |
+
+### Consultation
+
+| Outil | Action |
+|---|---|
+| `status` | État détaillé du jour (4 slots, état, total) |
+| `today_summary` | Résumé court d'une ligne |
+| `get_day` | Détail d'un jour précis (horaires, absence, commentaire) |
+| `list_days` | Jours d'une période, avec les jours ouvrés sans saisie ou incomplets |
+| `month_summary` | Total du mois, jours travaillés, absences, détail jour par jour |
+| `server_now` | Date, heure et fuseau du serveur |
+
+### Rectification
+
+| Outil | Action |
+|---|---|
+| `set_day` | Corrige ou saisit les horaires d'un jour ; seuls les champs fournis changent, `""` efface un horaire |
+| `set_comment` | Ajoute, remplace ou efface le commentaire d'un jour |
+| `set_absence` | Déclare congés, maladie, jour férié ou autre sur un jour ou une période |
+| `remove_absence` | Retire l'absence d'un jour ou d'une période |
+| `delete_day` | Supprime toute la saisie d'un jour (aperçu d'abord, puis `confirm: true`) |
+
+Le pointage en direct suit fidèlement l'app Flutter : remplissage **strictement
+séquentiel** des 4 slots `start_morning → end_morning → start_afternoon → end_afternoon`,
+format `HH:mm` 24 h.
+
+Règles des outils de rectification :
+
+- Dates acceptées : `YYYY-MM-DD`, `JJ.MM.AAAA`, `today`, `hier`, `avant-hier`.
+- Les horaires doivent rester chronologiques ; aucune heure dans le futur.
+- Les absences écrivent `timesheet_entries.absence_reason` / `period` et la table
+  `absences` comme le fait l'app (week-ends ignorés, libellés « Journée complète »
+  / « Demi journée »).
+- Si une demande de validation en attente ou approuvée couvre le jour modifié,
+  l'outil le signale : le PDF déjà généré n'est pas mis à jour.
+- Plage maximale par appel : 92 jours.
+
+---|---|
 | `punch_in` | Pointe une **arrivée** (matin ou reprise après-midi) |
 | `punch_out` | Pointe une **sortie** (pause de midi ou fin de journée) |
 | `punch` | Pointe le prochain événement, quel qu'il soit |
@@ -140,6 +184,8 @@ Redémarre Claude Code, puis :
 
 > *« pointe mon arrivée »* → appelle `punch_in`
 > *« quel est mon statut ? »* → appelle `status`
+> *« hier je suis parti à 17h30, corrige »* → appelle `set_day`
+> *« j'étais malade lundi et mardi »* → appelle `set_absence`
 
 ---
 
