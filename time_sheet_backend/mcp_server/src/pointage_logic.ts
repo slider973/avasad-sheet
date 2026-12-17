@@ -23,9 +23,24 @@ export interface TimesheetEntry {
   end_morning: string | null;
   start_afternoon: string | null;
   end_afternoon: string | null;
+  absence_reason?: string | null;
+  period?: string | null;
+  comment?: string | null;
+  is_weekend_day?: boolean | null;
 }
 
-const isEmpty = (v: string | null | undefined): boolean =>
+export const SLOT_KEYS: SlotKey[] = [
+  'start_morning',
+  'end_morning',
+  'start_afternoon',
+  'end_afternoon',
+];
+
+// Libellés stockés tels quels dans timesheet_entries.period (cf. AbsencePeriod côté Flutter).
+export const PERIOD_FULL_DAY = 'Journée complète';
+export const PERIOD_HALF_DAY = 'Demi journée';
+
+export const isEmpty = (v: string | null | undefined): boolean =>
   v === null || v === undefined || v === '';
 
 export function currentState(e: Partial<TimesheetEntry>): PunchState {
@@ -119,4 +134,138 @@ export function actionLabel(slot: SlotKey): string {
     case 'end_afternoon':
       return 'fin de journée';
   }
+}
+
+// ---------------------------------------------------------------------------
+// Aides pour la rectification de jours arbitraires (pas seulement aujourd'hui).
+// ---------------------------------------------------------------------------
+
+const pad2 = (n: number): string => n.toString().padStart(2, '0');
+
+// Normalise une heure saisie librement vers "HH:mm".
+// Accepte "8:30", "08:30", "8h30", "8h", "08.30", "0830". null si invalide.
+export function parseTime(input: string): string | null {
+  const raw = input.trim().toLowerCase();
+  let m = /^(\d{1,2})\s*[:h.]\s*(\d{2})$/.exec(raw);
+  if (!m) {
+    const hOnly = /^(\d{1,2})\s*h?$/.exec(raw);
+    if (hOnly) m = [raw, hOnly[1], '00'] as unknown as RegExpExecArray;
+  }
+  if (!m) {
+    const compact = /^(\d{2})(\d{2})$/.exec(raw);
+    if (compact) m = compact;
+  }
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return `${pad2(h)}:${pad2(min)}`;
+}
+
+export function timeToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+// Décale une date "YYYY-MM-DD" de n jours (arithmétique en UTC, sans dérive DST).
+export function addDays(dayDate: string, n: number): string {
+  const [y, m, d] = dayDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return dt.toISOString().slice(0, 10);
+}
+
+function isRealDate(y: number, m: number, d: number): boolean {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+  );
+}
+
+// Résout une date saisie librement vers "YYYY-MM-DD" dans le fuseau du serveur.
+// Accepte : "today"/"aujourd'hui", "yesterday"/"hier", "avant-hier",
+// "YYYY-MM-DD", "DD.MM.YYYY", "DD/MM/YYYY". null si invalide.
+export function resolveDate(
+  input: string | undefined,
+  now: Date,
+  timeZone: string,
+): string | null {
+  const today = formatDayDate(now, timeZone);
+  if (input === undefined) return today;
+  const raw = input.trim().toLowerCase();
+  if (raw === '' || raw === 'today' || raw === "aujourd'hui" || raw === 'aujourdhui') {
+    return today;
+  }
+  if (raw === 'yesterday' || raw === 'hier') return addDays(today, -1);
+  if (raw === 'avant-hier' || raw === 'avant hier') return addDays(today, -2);
+
+  let y: number, m: number, d: number;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+  const eu = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(raw);
+  if (iso) {
+    [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  } else if (eu) {
+    [y, m, d] = [Number(eu[3]), Number(eu[2]), Number(eu[1])];
+  } else {
+    return null;
+  }
+  if (!isRealDate(y, m, d)) return null;
+  return `${y}-${pad2(m)}-${pad2(d)}`;
+}
+
+// Nom anglais du jour pour une date "YYYY-MM-DD" (même format que formatDayOfWeek).
+export function dayOfWeekFromDayDate(dayDate: string): string {
+  const [y, m, d] = dayDate.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+}
+
+export function isWeekendDayDate(dayDate: string): boolean {
+  const [y, m, d] = dayDate.split('-').map(Number);
+  const wd = new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay();
+  return wd === 0 || wd === 6;
+}
+
+const SLOT_LABELS: Record<SlotKey, string> = {
+  start_morning: 'arrivée matin',
+  end_morning: 'pause midi',
+  start_afternoon: 'reprise après-midi',
+  end_afternoon: 'fin de journée',
+};
+
+// Vérifie que les slots remplis sont strictement chronologiques.
+// Renvoie un message d'erreur, ou null si tout est cohérent.
+// Les trous sont tolérés (ex. après-midi seule lors d'une demi-journée d'absence).
+export function validateSlotOrder(e: Partial<TimesheetEntry>): string | null {
+  let prev: { key: SlotKey; minutes: number; value: string } | null = null;
+  for (const key of SLOT_KEYS) {
+    const v = e[key];
+    if (isEmpty(v)) continue;
+    const minutes = timeToMinutes(v as string);
+    if (prev && minutes < prev.minutes) {
+      return `Horaires incohérents : ${SLOT_LABELS[key]} (${v}) est avant ${SLOT_LABELS[prev.key]} (${prev.value}).`;
+    }
+    if (prev && minutes === prev.minutes && !(prev.key === 'end_morning' && key === 'start_afternoon')) {
+      return `Horaires incohérents : ${SLOT_LABELS[key]} et ${SLOT_LABELS[prev.key]} ont la même heure (${v}).`;
+    }
+    prev = { key, minutes, value: v as string };
+  }
+  return null;
+}
+
+// Signale les demi-journées ouvertes (arrivée sans sortie ou l'inverse).
+export function unpairedWarnings(e: Partial<TimesheetEntry>): string[] {
+  const w: string[] = [];
+  if (isEmpty(e.start_morning) !== isEmpty(e.end_morning)) {
+    w.push('matin incomplet (arrivée ou pause manquante)');
+  }
+  if (isEmpty(e.start_afternoon) !== isEmpty(e.end_afternoon)) {
+    w.push('après-midi incomplète (reprise ou fin manquante)');
+  }
+  return w;
+}
+
+export function hasAnyTime(e: Partial<TimesheetEntry>): boolean {
+  return SLOT_KEYS.some(k => !isEmpty(e[k]));
 }
