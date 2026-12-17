@@ -197,6 +197,7 @@ export function resolveDate(
   }
   if (raw === 'yesterday' || raw === 'hier') return addDays(today, -1);
   if (raw === 'avant-hier' || raw === 'avant hier') return addDays(today, -2);
+  if (raw === 'demain' || raw === 'tomorrow') return addDays(today, 1);
 
   let y: number, m: number, d: number;
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);

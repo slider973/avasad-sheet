@@ -52,7 +52,8 @@ format `HH:mm` 24 h.
 Règles des outils de rectification :
 
 - Dates acceptées : `YYYY-MM-DD`, `JJ.MM.AAAA`, `today`, `hier`, `avant-hier`.
-- Les horaires doivent rester chronologiques ; aucune heure dans le futur.
+- Les horaires doivent rester chronologiques. `set_day` accepte les jours et
+  heures à venir (journée planifiée) ; `punch_at` refuse toujours le futur.
 - Les absences écrivent `timesheet_entries.absence_reason` / `period` et la table
   `absences` comme le fait l'app (week-ends ignorés, libellés « Journée complète »
   / « Demi journée »).
